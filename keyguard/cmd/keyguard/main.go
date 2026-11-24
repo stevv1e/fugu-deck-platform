@@ -185,7 +185,9 @@ func main() {
 				return strings.TrimSpace(string(b)), err
 			}},
 		Ledger: kg.NewLedger(), Grants: kg.NewGrants(), Upstream: &http.Client{Timeout: 15 * time.Minute},
-		Log: logger, Now: now, MaxBody: 32 << 20, ControlPlane: kg.Caller{Namespace: "deck-system", ServiceAccount: "control-plane"},
+		MediaWorkerURL: os.Getenv("DECK_MEDIA_WORKER_URL"), MediaWorkerToken: os.Getenv("DECK_MEDIA_WORKER_TOKEN"),
+		MediaWorkerHTTP: &http.Client{},
+		Log:             logger, Now: now, MaxBody: 32 << 20, ControlPlane: kg.Caller{Namespace: "deck-system", ServiceAccount: "control-plane"},
 		ActionVerifiers: map[kg.Caller][]string{
 			{Namespace: "deck-system", ServiceAccount: "space-operator"}: {"space_delete", "account_delete"},
 			{Namespace: "deck-system", ServiceAccount: "control-plane"}:  {"invite_create", "role_change", "pair_approve"},

@@ -90,3 +90,79 @@ func TestMediaTranscribeGoogleRejectsUnsafeGenerationConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestMediaExtractStreamsThroughWorker(t *testing.T) {
+	s, _ := mediaTestServer(t, "google")
+	var got []byte
+	worker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer worker-secret" || r.Header.Get("X-Deck-Media-Chunk-Seconds") != "600" {
+			t.Error("неверная авторизация или длина фрагмента")
+		}
+		got, _ = io.ReadAll(r.Body)
+		w.Header().Set("Content-Type", "application/x-tar")
+		w.Header().Set("X-Deck-Media-Duration", "120")
+		io.WriteString(w, "audio-archive")
+	}))
+	defer worker.Close()
+	s.MediaWorkerURL = worker.URL
+	s.MediaWorkerToken = "worker-secret"
+	s.MediaWorkerHTTP = worker.Client()
+	r := httptest.NewRequest("POST", "/media/extract", strings.NewReader("video"))
+	r.Header.Set("Authorization", "Bearer tok")
+	r.Header.Set("X-Deck-Media-Chunk-Seconds", "600")
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, r)
+	if w.Code != 200 || w.Body.String() != "audio-archive" || string(got) != "video" {
+		t.Fatalf("%d %q, worker получил %q", w.Code, w.Body.String(), got)
+	}
+	if w.Header().Get("X-Deck-Media-Duration") != "120" {
+		t.Fatal("потеряна длительность видео")
+	}
+}
+
+func TestMediaExtractRejectsOversizeAndMissingWorker(t *testing.T) {
+	s, _ := mediaTestServer(t, "google")
+	r := httptest.NewRequest("POST", "/media/extract", strings.NewReader("video"))
+	r.Header.Set("Authorization", "Bearer tok")
+	r.Header.Set("X-Deck-Media-Chunk-Seconds", "600")
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, r)
+	if w.Code != 503 {
+		t.Fatalf("без worker получен %d", w.Code)
+	}
+	s.MediaWorkerURL = "https://worker.invalid"
+	s.MediaWorkerToken = "worker-secret"
+	r = httptest.NewRequest("POST", "/media/extract", strings.NewReader("video"))
+	r.ContentLength = maxMediaSourceBody + 1
+	r.Header.Set("Authorization", "Bearer tok")
+	r.Header.Set("X-Deck-Media-Chunk-Seconds", "600")
+	w = httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, r)
+	if w.Code != 400 {
+		t.Fatalf("слишком большой файл получил %d", w.Code)
+	}
+}
+
+func TestMediaPDFStreamsToDedicatedWorkerPath(t *testing.T) {
+	s, _ := mediaTestServer(t, "google")
+	var got []byte
+	worker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/media-worker/pdf" || r.Header.Get("Authorization") != "Bearer worker-secret" {
+			t.Errorf("неверный worker route или авторизация: %s", r.URL.Path)
+		}
+		got, _ = io.ReadAll(r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"pages":[],"text":"ok"}`)
+	}))
+	defer worker.Close()
+	s.MediaWorkerURL = worker.URL + "/media-worker/extract"
+	s.MediaWorkerToken = "worker-secret"
+	s.MediaWorkerHTTP = worker.Client()
+	r := httptest.NewRequest("POST", "/media/pdf", strings.NewReader("pdf-content"))
+	r.Header.Set("Authorization", "Bearer tok")
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, r)
+	if w.Code != 200 || string(got) != "pdf-content" || !strings.Contains(w.Body.String(), `"text":"ok"`) {
+		t.Fatalf("%d %q, worker получил %q", w.Code, w.Body.String(), got)
+	}
+}

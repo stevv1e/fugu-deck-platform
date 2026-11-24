@@ -250,3 +250,103 @@ func checkTranscribeJSON(body []byte) error {
 	}
 	return nil
 }
+
+const maxMediaSourceBody = 2 << 30
+const maxMediaArchive = 512 << 20
+
+// handleMediaExtract передаёт видео потоком на выделенный FFmpeg-воркер. Само тело в память keyguard не попадает.
+func (s *Server) handleMediaExtract(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		fail(w, 405, "POST")
+		return
+	}
+	c, err := s.caller(r)
+	if err != nil || (!strings.HasPrefix(c.Namespace, "deck-u-") && !strings.HasPrefix(c.Namespace, "deck-t-")) {
+		fail(w, 401, "только пространства")
+		return
+	}
+	if s.MediaWorkerURL == "" || s.MediaWorkerToken == "" {
+		fail(w, 503, "media-worker не настроен")
+		return
+	}
+	seconds, err := strconv.Atoi(r.Header.Get("X-Deck-Media-Chunk-Seconds"))
+	if err != nil || seconds < 60 || seconds > 1800 || r.URL.RawQuery != "" || r.ContentLength <= 0 || r.ContentLength > maxMediaSourceBody {
+		fail(w, 400, "нужен непустой видеофайл до 2 ГБ и длина фрагмента 60..1800 секунд")
+		return
+	}
+	body := http.MaxBytesReader(w, r.Body, maxMediaSourceBody)
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, s.MediaWorkerURL, body)
+	if err != nil {
+		fail(w, 500, "неверный адрес media-worker")
+		return
+	}
+	req.ContentLength = r.ContentLength
+	req.Header.Set("Content-Type", "application/octet-stream")
+	req.Header.Set("Authorization", "Bearer "+s.MediaWorkerToken)
+	req.Header.Set("X-Deck-Media-Chunk-Seconds", strconv.Itoa(seconds))
+	client := s.MediaWorkerHTTP
+	if client == nil {
+		client = s.Upstream
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		fail(w, 502, "media-worker недоступен")
+		return
+	}
+	defer resp.Body.Close()
+	w.Header().Set("Content-Type", resp.Header.Get("Content-Type"))
+	if duration := resp.Header.Get("X-Deck-Media-Duration"); duration != "" {
+		w.Header().Set("X-Deck-Media-Duration", duration)
+	}
+	w.WriteHeader(resp.StatusCode)
+	_, _ = io.Copy(w, io.LimitReader(resp.Body, maxMediaArchive+1))
+	s.Log.Printf("event=media.extract ns=%s status=%d source_bytes=%d", logNS(c.Namespace), resp.StatusCode, r.ContentLength)
+}
+
+const maxPDFSourceBody = 200 << 20
+const maxPDFResult = 16 << 20
+
+// handleMediaPDF передаёт PDF на выделенный worker; документ не покидает контролируемый контур.
+func (s *Server) handleMediaPDF(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		fail(w, 405, "POST")
+		return
+	}
+	c, err := s.caller(r)
+	if err != nil || (!strings.HasPrefix(c.Namespace, "deck-u-") && !strings.HasPrefix(c.Namespace, "deck-t-")) {
+		fail(w, 401, "только пространства")
+		return
+	}
+	if s.MediaWorkerURL == "" || s.MediaWorkerToken == "" {
+		fail(w, 503, "media-worker не настроен")
+		return
+	}
+	if r.URL.RawQuery != "" || r.ContentLength <= 0 || r.ContentLength > maxPDFSourceBody {
+		fail(w, 400, "нужен непустой PDF до 200 МБ")
+		return
+	}
+	workerURL := strings.TrimSuffix(s.MediaWorkerURL, "/extract") + "/pdf"
+	body := http.MaxBytesReader(w, r.Body, maxPDFSourceBody)
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, workerURL, body)
+	if err != nil {
+		fail(w, 500, "неверный адрес media-worker")
+		return
+	}
+	req.ContentLength = r.ContentLength
+	req.Header.Set("Content-Type", "application/octet-stream")
+	req.Header.Set("Authorization", "Bearer "+s.MediaWorkerToken)
+	client := s.MediaWorkerHTTP
+	if client == nil {
+		client = s.Upstream
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		fail(w, 502, "media-worker недоступен")
+		return
+	}
+	defer resp.Body.Close()
+	w.Header().Set("Content-Type", resp.Header.Get("Content-Type"))
+	w.WriteHeader(resp.StatusCode)
+	_, _ = io.Copy(w, io.LimitReader(resp.Body, maxPDFResult+1))
+	s.Log.Printf("event=media.pdf ns=%s status=%d source_bytes=%d", logNS(c.Namespace), resp.StatusCode, r.ContentLength)
+}

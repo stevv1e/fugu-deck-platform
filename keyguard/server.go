@@ -74,19 +74,22 @@ func GitLabProvider(base string) *Provider {
 }
 
 type Server struct {
-	Providers    map[string]*Provider
-	Store        KeyStore
-	Verifier     *Verifier
-	Auth         Authenticator
-	Ledger       *Ledger
-	Grants       *Grants
-	HPKEKey      *ecdh.PrivateKey // до старта; позже — SetHPKEKey
-	hpkeMu       sync.RWMutex
-	Upstream     *http.Client
-	Log          *log.Logger
-	Now          func() time.Time
-	MaxBody      int64
-	ControlPlane Caller // кто может вводить ключи и разрешения
+	Providers        map[string]*Provider
+	Store            KeyStore
+	Verifier         *Verifier
+	Auth             Authenticator
+	Ledger           *Ledger
+	Grants           *Grants
+	HPKEKey          *ecdh.PrivateKey // до старта; позже — SetHPKEKey
+	hpkeMu           sync.RWMutex
+	Upstream         *http.Client
+	MediaWorkerURL   string
+	MediaWorkerToken string
+	MediaWorkerHTTP  *http.Client
+	Log              *log.Logger
+	Now              func() time.Time
+	MaxBody          int64
+	ControlPlane     Caller // кто может вводить ключи и разрешения
 	// Исполнители, которые проверяют подписи действий через keyguard (architecture.md 3.4): кто → какие типы.
 	ActionVerifiers map[Caller][]string
 	Enroll          *EnrollConfig // регистрация устройств (nil — выключена)
@@ -131,6 +134,8 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("/llm/", s.handleLLM)
 	m.HandleFunc("/media/openai/audio/transcriptions", s.handleMediaTranscribe("openai"))
 	m.HandleFunc("/media/google/transcribe", s.handleMediaTranscribe("google"))
+	m.HandleFunc("/media/extract", s.handleMediaExtract)
+	m.HandleFunc("/media/pdf", s.handleMediaPDF)
 	m.HandleFunc("/media/openai/image", s.handleImageGenerate("openai"))
 	m.HandleFunc("/media/google/image", s.handleImageGenerate("google"))
 	m.HandleFunc("/drive/", s.handleDrive)
