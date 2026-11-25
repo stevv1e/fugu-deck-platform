@@ -31,9 +31,13 @@ type Config struct {
 	InviteTTL    time.Duration // срок приглашения (24 ч)
 	GateTTL      time.Duration // срок cookie приглашения для страниц Keycloak (30 мин)
 	SleepAfter   time.Duration // усыпить пространство после стольких минут без обращений (0 — не усыплять)
-	// Свежая сборка приложения: версия (1.2.3) и где её взять. Приложение сравнивает со своей и предлагает обновиться.
-	AppLatest string
-	AppURL    string
+	// Stable/beta-сборки и предыдущий stable для явного восстановления Windows.
+	AppLatest      string
+	AppURL         string
+	AppBeta        string
+	AppBetaURL     string
+	AppPrevious    string
+	AppPreviousURL string
 	// Публичный OAuth Client ID для кнопки Google Drive; secret остаётся только в keyguard.
 	DriveClientID string
 	// InactiveDays — удалить аккаунт после стольких дней без входа (0 — не удалять); напоминания за 7 и за 1 день.

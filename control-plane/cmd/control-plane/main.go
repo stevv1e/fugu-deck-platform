@@ -91,6 +91,8 @@ func main() {
 			HPKEPub: hpkePublic(must("DECK_HPKE_PUBLIC")), CookieDomain: domain,
 			InviteTTL: 24 * time.Hour, GateTTL: 30 * time.Minute, SleepAfter: sleepAfter,
 			AppLatest: os.Getenv("DECK_APP_LATEST"), AppURL: os.Getenv("DECK_APP_URL"),
+			AppBeta: os.Getenv("DECK_APP_BETA"), AppBetaURL: os.Getenv("DECK_APP_BETA_URL"),
+			AppPrevious: os.Getenv("DECK_APP_PREVIOUS"), AppPreviousURL: os.Getenv("DECK_APP_PREVIOUS_URL"),
 			DriveClientID: os.Getenv("DECK_GOOGLE_OAUTH_CLIENT_ID"),
 			InactiveDays:  inactiveDays,
 		},

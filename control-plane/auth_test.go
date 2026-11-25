@@ -274,8 +274,11 @@ func TestAPIKeyDeleteStatusLimit(t *testing.T) {
 func TestAppLatest(t *testing.T) {
 	a := newAuthStand(t)
 	a.s.Cfg.AppLatest, a.s.Cfg.AppURL = "0.5.5", "https://github.com/x/y/releases/latest"
+	a.s.Cfg.AppBeta, a.s.Cfg.AppBetaURL = "0.6.0", "https://github.com/x/y/releases/tag/v0.6.0"
+	a.s.Cfg.AppPrevious, a.s.Cfg.AppPreviousURL = "0.5.4", "https://github.com/x/y/releases/tag/v0.5.4"
 	w := a.req("GET", "/v1/app", "", nil)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), `"latest":"0.5.5"`) || !strings.Contains(w.Body.String(), "releases/latest") {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"latest":"0.5.5"`) || !strings.Contains(w.Body.String(), "releases/latest") ||
+		!strings.Contains(w.Body.String(), `"beta":"0.6.0"`) || !strings.Contains(w.Body.String(), `"previous":"0.5.4"`) {
 		t.Fatalf("версия приложения: %d %s", w.Code, w.Body)
 	}
 	if w := a.req("GET", "/v1/app", "", func(r *http.Request) { r.Header.Del("DPoP") }); w.Code != 401 {

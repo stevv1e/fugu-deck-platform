@@ -3,7 +3,7 @@
 API кластера Fugu Deck, доступный из интернета. Поэтому прав у него почти нет: ключей API он не видит, подписи действий
 не проверяет и подменить не может — это делает keyguard. Архитектура — [публичная документация](https://github.com/stevv1e/fugu-deck-app/blob/main/docs/TECHNICAL_ARCHITECTURE.md).
 
-**Готово (0.11.x, две реплики):** вход по приглашению; Windows pairing по коду; вход на `api.<домен>` (сертификат
+**Готово (0.12.x, две реплики):** вход по приглашению; Windows pairing по коду; вход на `api.<домен>` (сертификат
 устройства + токен + DPoP; отозванное устройство не пускается сразу — список keyguard, D63); ключи API, лимиты, MCP и
 домены для агента (подписанные действия — в keyguard как есть); личные и общие пространства, участники, спонсорство;
 устройства и приглашения из приложения, «Потерян» (удаление старых passkey, D64); серверы для агента (ssh-gateway);
@@ -22,7 +22,7 @@ API кластера Fugu Deck, доступный из интернета. По
 | 8080 | Traefik: только `api.<домен>` (mTLS) | Спонсорство: `POST /v1/grants`, `POST /v1/grants/revoke` — подписанные спонсором `grant` и `grant_revoke` уходят в keyguard как есть (только для пространства, где подписавший состоит) |
 | 8080 | Traefik: только `api.<домен>` (mTLS) | Серверы для агента: `GET /v1/ssh` — серверы, права, ключ CA; `POST /v1/ssh/servers`, `/v1/ssh/rights` — подписанные `server_add` и `agent_rights` уходят в ssh-gateway как есть; `POST /v1/ssh/servers/remove`. Выполнять команды control-plane не может |
 | 8080 | Traefik: только `api.<домен>` (mTLS) | Ключи и расходы: `POST /v1/keys/delete`, `/v1/limits`, `GET /v1/keys/status`; MCP-серверы: `POST /v1/mcp`, `/v1/mcp/delete`, `GET /v1/mcp/list`; домены для агента: `POST /v1/egress`, `GET /v1/egress/list` — подписанные действия в keyguard как есть |
-| 8080 | Traefik: только `api.<домен>` (mTLS) | `POST /v1/push/token` — токен FCM устройства; `POST /v1/account/delete` — подписанное `account_delete`; `GET /v1/app` — последняя версия приложения (`DECK_APP_LATEST`); `GET /v1/ssh/journal`, `POST /v1/ssh/pause` — журнал команд и остановка агента на серверах |
+| 8080 | Traefik: только `api.<домен>` (mTLS) | `POST /v1/push/token` — токен FCM устройства; `POST /v1/account/delete` — подписанное `account_delete`; `GET /v1/app` — stable/beta и предыдущая stable-версия (`DECK_APP_LATEST`, `DECK_APP_BETA`, `DECK_APP_PREVIOUS` и соответствующие `*_URL`); `GET /v1/ssh/journal`, `POST /v1/ssh/pause` — журнал команд и остановка агента на серверах |
 | — | фоновый проход раз в минуту | сон пространств: готовое пространство без обращений дольше `DECK_SLEEP_AFTER` (и без идущего задания — `busy` в `/api/health` агента) получает `spec.suspended: true`; запрос владельца в `/s/<ник>/…` или `POST /v1/space` снимает флаг и отвечает 503 с `Retry-After`. При нескольких репликах проход (и опрос очередей уведомлений) ведёт одна — держащая advisory lock в Postgres; активность пространств видна всем репликам (D73) |
 | 8081 | Traefik (forwardAuth) | `/auth/invite` — действует ли приглашение (заголовок `X-Deck-Invite` или cookie `deck_invite`); отдаёт ник в `X-Deck-Invite-Nick` и состояние Windows pairing в `X-Deck-Pair-Status` (`none`/`pending`/`approved`/`invalid`) |
 | 8082 | Traefik: `cp.admin.<домен>` (VPN + сертификат администратора) | `POST /admin/v1/invites {"nick": "anna"}` → ссылка `fugudeck://join?…` для QR |

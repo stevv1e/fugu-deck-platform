@@ -83,10 +83,14 @@ func (s *Server) registerAPI(m *http.ServeMux) {
 		w.WriteHeader(status)
 		w.Write(resp)
 	}))
-	// Свежая сборка приложения (DECK_APP_LATEST, DECK_APP_URL): приложение показывает «доступна новая версия».
+	// Stable/beta и предыдущий stable: клиент выбирает канал, а каждый установщик проверяет по своей подписи.
 	m.HandleFunc("/v1/app", s.api(http.MethodGet, func(w http.ResponseWriter, _ *http.Request, _ *Identity) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		json.NewEncoder(w).Encode(map[string]string{"latest": s.Cfg.AppLatest, "url": s.Cfg.AppURL})
+		json.NewEncoder(w).Encode(map[string]string{
+			"latest": s.Cfg.AppLatest, "url": s.Cfg.AppURL,
+			"beta": s.Cfg.AppBeta, "beta_url": s.Cfg.AppBetaURL,
+			"previous": s.Cfg.AppPrevious, "previous_url": s.Cfg.AppPreviousURL,
+		})
 	}))
 	// Удаление ключа и месячный лимит расходов — подписанные действия (key_delete, spend_limit): чей ключ и чей
 	// лимит, keyguard определяет по подписавшему устройству; control-plane передаёт подпись как есть.
