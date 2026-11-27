@@ -2,6 +2,7 @@ package spaceoperator
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -65,6 +66,36 @@ func TestRender(t *testing.T) {
 	slept, _ := json.Marshal(Render(Space{Name: "anna", Owner: "anna", Kind: "personal", TokenKey: testKey, Suspended: true}, cfg))
 	if !strings.Contains(string(slept), `"replicas":0`) {
 		t.Error("остановленное пространство: реплик не 0")
+	}
+}
+
+func TestModelRouter(t *testing.T) {
+	valid := `{"simple":"google:gemini-3.5-flash-lite","code":"kimi:kimi-for-coding","complex":"anthropic:claude-sonnet-5-5","media":"google:gemini-3.8-flash"}`
+	if err := ValidateModelRouter(valid); err != nil {
+		t.Fatal(err)
+	}
+	for name, raw := range map[string]string{
+		"не JSON":            `{`,
+		"массив":             `[]`,
+		"null":               `null`,
+		"неизвестная группа": `{"other":"google:gemini-3.8-flash"}`,
+		"пустая модель":      `{"simple":""}`,
+		"auto в маршруте":    `{"simple":"auto:auto"}`,
+		"нет провайдера":     `{"simple":"gemini-3.8-flash"}`,
+		"не строка":          `{"simple":42}`,
+	} {
+		if err := ValidateModelRouter(raw); err == nil {
+			t.Errorf("%s: принято", name)
+		}
+	}
+	cfg := Config{SpaceImage: "img:1", ModelRouterJSON: valid}
+	raw, _ := json.Marshal(Render(Space{Name: "anna", Owner: "anna", Kind: "personal", TokenKey: testKey}, cfg))
+	if !strings.Contains(string(raw), `"name":"MODEL_ROUTER_JSON","value":`+strconv.Quote(valid)) {
+		t.Error("настройка router не попала в под Space")
+	}
+	without, _ := json.Marshal(Render(Space{Name: "anna", Owner: "anna", Kind: "personal", TokenKey: testKey}, Config{SpaceImage: "img:1"}))
+	if strings.Contains(string(without), "MODEL_ROUTER_JSON") {
+		t.Error("пустая настройка router не должна попадать в под")
 	}
 }
 

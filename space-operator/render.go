@@ -6,7 +6,9 @@
 package spaceoperator
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"regexp"
 	"strings"
 	"time"
@@ -14,10 +16,11 @@ import (
 
 // Config — то, что одинаково для всех пространств кластера.
 type Config struct {
-	SpaceImage   string // образ агента (backend в режиме space)
-	RuntimeClass string // gvisor
-	KeyguardURL  string // http://keyguard.deck-keys.svc.cluster.local:8080
-	SquidURL     string // http://squid.deck-egress.svc.cluster.local:3128
+	SpaceImage      string // образ агента (backend в режиме space)
+	RuntimeClass    string // gvisor
+	KeyguardURL     string // http://keyguard.deck-keys.svc.cluster.local:8080
+	SquidURL        string // http://squid.deck-egress.svc.cluster.local:3128
+	ModelRouterJSON string // маршруты auto:auto; пусто — автоматический выбор выключен
 	// SSHGatewayURL — http://ssh-gateway.deck-ssh.svc.cluster.local:8080; пусто — у агента нет доступа к серверам.
 	SSHGatewayURL string
 	SpaceDNS      string        // адрес space-dns (10.43.0.53)
@@ -28,6 +31,28 @@ type Config struct {
 	// BackupToken — токен, по которому оператор забирает у агента снимок базы (свой у каждого пространства).
 	// nil — резервные копии выключены, в под ничего не добавляется.
 	BackupToken func(space string) string
+}
+
+func ValidateModelRouter(raw string) error {
+	if raw == "" {
+		return nil
+	}
+	var routes map[string]string
+	if err := json.Unmarshal([]byte(raw), &routes); err != nil || routes == nil {
+		return errors.New("ожидается JSON-объект со строковыми моделями")
+	}
+	for category, model := range routes {
+		switch category {
+		case "simple", "code", "complex", "media", "default":
+		default:
+			return fmt.Errorf("неизвестная категория %q", category)
+		}
+		provider, name, ok := strings.Cut(model, ":")
+		if !ok || provider == "" || name == "" || model == "auto:auto" {
+			return fmt.Errorf("категория %q: ожидается provider:model, не auto:auto", category)
+		}
+	}
+	return nil
 }
 
 // Space — то, что оператору нужно от объекта Space.
@@ -266,6 +291,11 @@ func Render(s Space, c Config) []obj {
 					},
 				},
 			}},
+	}
+	if c.ModelRouterJSON != "" {
+		pod := objs[len(objs)-1]["spec"].(obj)["template"].(obj)["spec"].(obj)
+		ctr := pod["containers"].([]any)[0].(obj)
+		ctr["env"] = append(ctr["env"].([]any), obj{"name": "MODEL_ROUTER_JSON", "value": c.ModelRouterJSON})
 	}
 	if c.SSHGatewayURL != "" {
 		// Серверы пользователя — только через ssh-gateway. Агент предъявляет ему отдельный токен (audience=ssh-gateway):

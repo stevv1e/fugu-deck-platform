@@ -28,16 +28,21 @@ func main() {
 	if image == "" {
 		logger.Fatal("не задана переменная DECK_SPACE_IMAGE")
 	}
+	router := os.Getenv("DECK_MODEL_ROUTER_JSON")
+	if err := so.ValidateModelRouter(router); err != nil {
+		logger.Fatalf("DECK_MODEL_ROUTER_JSON: %v", err)
+	}
 	kube, err := so.InCluster()
 	if err != nil {
 		logger.Fatalf("API Kubernetes: %v", err)
 	}
 	op := &so.Operator{Kube: kube, Namespace: env("DECK_SPACES_NAMESPACE", "deck-system"), Log: logger, Now: time.Now,
 		Cfg: so.Config{SpaceImage: image, RuntimeClass: env("DECK_RUNTIME_CLASS", "gvisor"),
-			KeyguardURL:   env("DECK_KEYGUARD_URL", "http://keyguard.deck-keys.svc.cluster.local:8080"),
-			SquidURL:      env("DECK_SQUID_URL", "http://squid.deck-egress.svc.cluster.local:3128"),
-			SSHGatewayURL: os.Getenv("DECK_SSH_GATEWAY_URL"),
-			SpaceDNS:      env("DECK_SPACE_DNS", "10.43.0.53"), StorageClass: env("DECK_STORAGE_CLASS", "local-path")}}
+			KeyguardURL:     env("DECK_KEYGUARD_URL", "http://keyguard.deck-keys.svc.cluster.local:8080"),
+			SquidURL:        env("DECK_SQUID_URL", "http://squid.deck-egress.svc.cluster.local:3128"),
+			ModelRouterJSON: router,
+			SSHGatewayURL:   os.Getenv("DECK_SSH_GATEWAY_URL"),
+			SpaceDNS:        env("DECK_SPACE_DNS", "10.43.0.53"), StorageClass: env("DECK_STORAGE_CLASS", "local-path")}}
 
 	// Удаление пространств: подпись владельца проверяет keyguard, срок до удаления отсчитывает оператор.
 	delay, err := time.ParseDuration(env("DECK_DELETE_DELAY", "24h"))
