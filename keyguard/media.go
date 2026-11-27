@@ -306,6 +306,43 @@ func (s *Server) handleMediaExtract(w http.ResponseWriter, r *http.Request) {
 const maxPDFSourceBody = 200 << 20
 const maxPDFResult = 16 << 20
 
+func validPDFJobID(id string) bool {
+	if len(id) < 8 || len(id) > 64 {
+		return false
+	}
+	for _, c := range id {
+		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && c != '-' && c != '_' {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *Server) pdfWorkerClient() *http.Client {
+	if s.MediaWorkerHTTP != nil {
+		return s.MediaWorkerHTTP
+	}
+	return s.Upstream
+}
+
+func pdfPageRange(r *http.Request) (int, int, bool) {
+	start, end := 1, 0
+	var err error
+	if value := r.Header.Get("X-Deck-PDF-Start"); value != "" {
+		start, err = strconv.Atoi(value)
+		if err != nil {
+			return 0, 0, false
+		}
+	}
+	if value := r.Header.Get("X-Deck-PDF-End"); value != "" {
+		end, err = strconv.Atoi(value)
+		if err != nil {
+			return 0, 0, false
+		}
+	}
+	return start, end, start >= 1 && start <= 400 && end >= 0 && end <= 400 && (end == 0 || start <= end)
+}
+
 // handleMediaPDF передаёт PDF на выделенный worker; документ не покидает контролируемый контур.
 func (s *Server) handleMediaPDF(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -321,8 +358,10 @@ func (s *Server) handleMediaPDF(w http.ResponseWriter, r *http.Request) {
 		fail(w, 503, "media-worker не настроен")
 		return
 	}
-	if r.URL.RawQuery != "" || r.ContentLength <= 0 || r.ContentLength > maxPDFSourceBody {
-		fail(w, 400, "нужен непустой PDF до 200 МБ")
+	start, end, rangeOK := pdfPageRange(r)
+	jobID := r.Header.Get("X-Deck-Job-Id")
+	if r.URL.RawQuery != "" || r.ContentLength <= 0 || r.ContentLength > maxPDFSourceBody || !rangeOK || (jobID != "" && !validPDFJobID(jobID)) {
+		fail(w, 400, "нужен PDF до 200 МБ, корректный ID и диапазон страниц")
 		return
 	}
 	workerURL := strings.TrimSuffix(s.MediaWorkerURL, "/extract") + "/pdf"
@@ -335,18 +374,77 @@ func (s *Server) handleMediaPDF(w http.ResponseWriter, r *http.Request) {
 	req.ContentLength = r.ContentLength
 	req.Header.Set("Content-Type", "application/octet-stream")
 	req.Header.Set("Authorization", "Bearer "+s.MediaWorkerToken)
-	client := s.MediaWorkerHTTP
-	if client == nil {
-		client = s.Upstream
+	req.Header.Set("X-Deck-Namespace", c.Namespace)
+	req.Header.Set("X-Deck-PDF-Start", strconv.Itoa(start))
+	req.Header.Set("X-Deck-PDF-End", strconv.Itoa(end))
+	if jobID != "" {
+		req.Header.Set("X-Deck-Job-Id", jobID)
 	}
-	resp, err := client.Do(req)
+	resp, err := s.pdfWorkerClient().Do(req)
 	if err != nil {
 		fail(w, 502, "media-worker недоступен")
 		return
 	}
 	defer resp.Body.Close()
 	w.Header().Set("Content-Type", resp.Header.Get("Content-Type"))
+	if id := resp.Header.Get("X-Deck-Job-Id"); validPDFJobID(id) {
+		w.Header().Set("X-Deck-Job-Id", id)
+	}
 	w.WriteHeader(resp.StatusCode)
 	_, _ = io.Copy(w, io.LimitReader(resp.Body, maxPDFResult+1))
 	s.Log.Printf("event=media.pdf ns=%s status=%d source_bytes=%d", logNS(c.Namespace), resp.StatusCode, r.ContentLength)
+}
+
+// handleMediaPDFJob разрешает только status/result/cancel для конкретной задачи того же пространства.
+func (s *Server) handleMediaPDFJob(w http.ResponseWriter, r *http.Request) {
+	c, err := s.caller(r)
+	if err != nil || (!strings.HasPrefix(c.Namespace, "deck-u-") && !strings.HasPrefix(c.Namespace, "deck-t-")) {
+		fail(w, 401, "только пространства")
+		return
+	}
+	if s.MediaWorkerURL == "" || s.MediaWorkerToken == "" {
+		fail(w, 503, "media-worker не настроен")
+		return
+	}
+	rest := strings.TrimPrefix(r.URL.Path, "/media/pdf/")
+	parts := strings.Split(rest, "/")
+	action := ""
+	if len(parts) == 2 {
+		action = parts[1]
+	}
+	validRoute := len(parts) >= 1 && len(parts) <= 2 && validPDFJobID(parts[0]) && r.URL.RawQuery == "" && r.URL.RawPath == ""
+	validRoute = validRoute && ((len(parts) == 1 && r.Method == http.MethodGet) ||
+		(action == "result" && r.Method == http.MethodGet) || (action == "cancel" && r.Method == http.MethodPost))
+	if !validRoute {
+		fail(w, 404, "нет такого пути")
+		return
+	}
+	workerURL := strings.TrimSuffix(s.MediaWorkerURL, "/extract") + "/pdf/" + parts[0]
+	if action != "" {
+		workerURL += "/" + action
+	}
+	req, err := http.NewRequestWithContext(r.Context(), r.Method, workerURL, http.NoBody)
+	if err != nil {
+		fail(w, 500, "неверный адрес media-worker")
+		return
+	}
+	req.Header.Set("Authorization", "Bearer "+s.MediaWorkerToken)
+	req.Header.Set("X-Deck-Namespace", c.Namespace)
+	resp, err := s.pdfWorkerClient().Do(req)
+	if err != nil {
+		fail(w, 502, "media-worker недоступен")
+		return
+	}
+	defer resp.Body.Close()
+	w.Header().Set("Content-Type", resp.Header.Get("Content-Type"))
+	if id := resp.Header.Get("X-Deck-Job-Id"); validPDFJobID(id) {
+		w.Header().Set("X-Deck-Job-Id", id)
+	}
+	w.WriteHeader(resp.StatusCode)
+	limit := int64(1 << 20)
+	if action == "result" {
+		limit = maxPDFResult
+	}
+	_, _ = io.Copy(w, io.LimitReader(resp.Body, limit+1))
+	s.Log.Printf("event=media.pdf.%s ns=%s status=%d", map[string]string{"": "status", "result": "result", "cancel": "cancel"}[action], logNS(c.Namespace), resp.StatusCode)
 }

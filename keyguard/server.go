@@ -136,6 +136,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("/media/google/transcribe", s.handleMediaTranscribe("google"))
 	m.HandleFunc("/media/extract", s.handleMediaExtract)
 	m.HandleFunc("/media/pdf", s.handleMediaPDF)
+	m.HandleFunc("/media/pdf/", s.handleMediaPDFJob)
 	m.HandleFunc("/media/openai/image", s.handleImageGenerate("openai"))
 	m.HandleFunc("/media/google/image", s.handleImageGenerate("google"))
 	m.HandleFunc("/drive/", s.handleDrive)

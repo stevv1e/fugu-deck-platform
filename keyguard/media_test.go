@@ -150,8 +150,13 @@ func TestMediaPDFStreamsToDedicatedWorkerPath(t *testing.T) {
 		if r.URL.Path != "/media-worker/pdf" || r.Header.Get("Authorization") != "Bearer worker-secret" {
 			t.Errorf("неверный worker route или авторизация: %s", r.URL.Path)
 		}
+		if r.Header.Get("X-Deck-Job-Id") != "pdf-job-0001" || r.Header.Get("X-Deck-PDF-Start") != "2" ||
+			r.Header.Get("X-Deck-PDF-End") != "8" || r.Header.Get("X-Deck-Namespace") != "deck-u-anna" {
+			t.Errorf("потеряны ID, диапазон или namespace: %+v", r.Header)
+		}
 		got, _ = io.ReadAll(r.Body)
 		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-Deck-Job-Id", "pdf-job-0001")
 		io.WriteString(w, `{"pages":[],"text":"ok"}`)
 	}))
 	defer worker.Close()
@@ -160,9 +165,56 @@ func TestMediaPDFStreamsToDedicatedWorkerPath(t *testing.T) {
 	s.MediaWorkerHTTP = worker.Client()
 	r := httptest.NewRequest("POST", "/media/pdf", strings.NewReader("pdf-content"))
 	r.Header.Set("Authorization", "Bearer tok")
+	r.Header.Set("X-Deck-Job-Id", "pdf-job-0001")
+	r.Header.Set("X-Deck-PDF-Start", "2")
+	r.Header.Set("X-Deck-PDF-End", "8")
 	w := httptest.NewRecorder()
 	s.Handler().ServeHTTP(w, r)
-	if w.Code != 200 || string(got) != "pdf-content" || !strings.Contains(w.Body.String(), `"text":"ok"`) {
+	if w.Code != 200 || string(got) != "pdf-content" || !strings.Contains(w.Body.String(), `"text":"ok"`) ||
+		w.Header().Get("X-Deck-Job-Id") != "pdf-job-0001" {
 		t.Fatalf("%d %q, worker получил %q", w.Code, w.Body.String(), got)
+	}
+}
+
+func TestMediaPDFJobControlUsesFixedRoutesAndNamespace(t *testing.T) {
+	s, _ := mediaTestServer(t, "google")
+	var paths []string
+	worker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.Method+" "+r.URL.Path)
+		if r.Header.Get("X-Deck-Namespace") != "deck-u-anna" || r.Header.Get("Authorization") != "Bearer worker-secret" {
+			t.Errorf("неверные границы пространства: %+v", r.Header)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-Deck-Job-Id", "pdf-job-0001")
+		io.WriteString(w, `{"job_id":"pdf-job-0001","status":"running"}`)
+	}))
+	defer worker.Close()
+	s.MediaWorkerURL = worker.URL + "/media-worker/extract"
+	s.MediaWorkerToken = "worker-secret"
+	s.MediaWorkerHTTP = worker.Client()
+	for _, item := range []struct{ method, path string }{
+		{"GET", "/media/pdf/pdf-job-0001"},
+		{"GET", "/media/pdf/pdf-job-0001/result"},
+		{"POST", "/media/pdf/pdf-job-0001/cancel"},
+	} {
+		r := httptest.NewRequest(item.method, item.path, nil)
+		r.Header.Set("Authorization", "Bearer tok")
+		w := httptest.NewRecorder()
+		s.Handler().ServeHTTP(w, r)
+		if w.Code != 200 || w.Header().Get("X-Deck-Job-Id") != "pdf-job-0001" {
+			t.Fatalf("%s %s: %d %s", item.method, item.path, w.Code, w.Body.String())
+		}
+	}
+	if len(paths) != 3 || paths[2] != "POST /media-worker/pdf/pdf-job-0001/cancel" {
+		t.Fatalf("неверные worker routes: %v", paths)
+	}
+	for _, path := range []string{"/media/pdf/bad!id", "/media/pdf/pdf-job-0001/delete", "/media/pdf/pdf-job-0001/cancel/extra"} {
+		r := httptest.NewRequest("GET", path, nil)
+		r.Header.Set("Authorization", "Bearer tok")
+		w := httptest.NewRecorder()
+		s.Handler().ServeHTTP(w, r)
+		if w.Code != 404 {
+			t.Fatalf("неизвестный route принят %s: %d", path, w.Code)
+		}
 	}
 }
