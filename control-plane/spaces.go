@@ -116,9 +116,9 @@ func newSpaceKey() ([]byte, error) {
 	return x509.MarshalPKCS8PrivateKey(k)
 }
 
-// spaceToken — токен входа в пространство: iss, aud=space:<id>, sub, nick, name, role, iat, exp (backend/app/spaceauth.py).
-func (s *Server) spaceToken(space, user, role string) (string, error) {
-	return s.signSpaceJWT(map[string]any{"aud": "space:" + space, "sub": user, "nick": user, "name": user, "role": role})
+// spaceToken — токен входа в пространство: iss, aud=space:<id>, sub, nick, name, role, did, iat, exp (backend/app/spaceauth.py).
+func (s *Server) spaceToken(space, user, role, device string) (string, error) {
+	return s.signSpaceJWT(map[string]any{"aud": "space:" + space, "sub": user, "nick": user, "name": user, "role": role, "did": device})
 }
 
 // signSpaceJWT подписывает токен control-plane ключом пространств; iss, iat и exp добавляются здесь.
@@ -291,7 +291,7 @@ func (s *Server) proxySpace(w http.ResponseWriter, r *http.Request, id *Identity
 		fail(w, http.StatusServiceUnavailable, "пространство ещё не готово: "+info.Phase)
 		return
 	}
-	tok, err := s.spaceToken(name, id.User, acc.Role)
+	tok, err := s.spaceToken(name, id.User, acc.Role, id.DeviceID)
 	if err != nil {
 		s.Log.Printf("event=state.failed op=space_token err=%q", err.Error())
 		fail(w, http.StatusServiceUnavailable, "временно недоступно")

@@ -266,7 +266,7 @@ func TestSpaceCreateAndProxy(t *testing.T) {
 
 func TestSpaceTokenClaims(t *testing.T) {
 	st := newSpaceStand(t)
-	tok, err := st.s.spaceToken("anna", "anna", "owner")
+	tok, err := st.s.spaceToken("anna", "anna", "owner", "d-test-device")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,7 +278,7 @@ func TestSpaceTokenClaims(t *testing.T) {
 		t.Fatalf("подпись: %v", err)
 	}
 	if cl["iss"] != "deck-control-plane" || cl["aud"] != "space:anna" || cl["sub"] != "anna" || cl["role"] != "owner" ||
-		int64(cl["exp"].(float64))-int64(cl["iat"].(float64)) != 600 {
+		cl["did"] != "d-test-device" || int64(cl["exp"].(float64))-int64(cl["iat"].(float64)) != 600 {
 		t.Fatalf("поля токена: %v", cl)
 	}
 	// ключ один на всё время жизни хранилища

@@ -19,6 +19,8 @@ Fugu Deck Platform содержит публичную реализацию се
 
 Секреты не встраиваются в образы. Go services используют distroless multi-stage builds: build stage выполняет tests, final stage получает только статический бинарник. Keycloak получает provider/theme, Squid — только базовую установку.
 
+Для локального device channel Control Plane подписывает `did` активного устройства в краткоживущем Space token вместе с `sub`, `role`, `aud`, `iat` и `exp`. Space не доверяет самостоятельно переданному ID: poll/result принимаются только для `did` из этого токена. Обычные Space API не меняются; терминал безопасно отклоняет старый токен без `did`.
+
 ## Подписи
 
 Серверные Go-образы подписываются identity:
