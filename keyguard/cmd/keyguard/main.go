@@ -246,6 +246,7 @@ func main() {
 	srv.Providers["gitlab"] = kg.GitLabProvider(env("DECK_UPSTREAM_GITLAB", "https://gitlab.com"))
 	srv.Providers["google_drive"] = kg.GoogleDriveProvider(env("DECK_UPSTREAM_GOOGLE_DRIVE", "https://www.googleapis.com"),
 		os.Getenv("DECK_GOOGLE_OAUTH_CLIENT_ID"), os.Getenv("DECK_GOOGLE_OAUTH_CLIENT_SECRET"), os.Getenv("DECK_GOOGLE_OAUTH_REDIRECT"))
+	srv.Providers["webhook"] = kg.WebhookProvider()
 	// Любой каталог можно дополнить или заменить: DECK_PRICES_OPENAI="model=in:out,model2=in:out" и т.п.
 	for prov, p := range srv.Providers {
 		if p.Prices == nil {

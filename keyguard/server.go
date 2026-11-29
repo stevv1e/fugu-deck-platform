@@ -140,6 +140,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("/media/openai/image", s.handleImageGenerate("openai"))
 	m.HandleFunc("/media/google/image", s.handleImageGenerate("google"))
 	m.HandleFunc("/drive/", s.handleDrive)
+	m.HandleFunc("/webhook/send", s.handleWebhookSend)
 	m.HandleFunc("/git/", s.handleGit)
 	m.HandleFunc("/v1/mcp", s.handleMcpPut)
 	m.HandleFunc("/v1/mcp/delete", s.handleMcpDelete)
@@ -314,6 +315,13 @@ func (s *Server) handleKeyPut(w http.ResponseWriter, r *http.Request) {
 		fail(w, 403, "ключ не совпадает с показанным при подписи (key_hint)")
 		return
 	}
+	if prov == "webhook" {
+		target, ok := parseWebhookSecret(key)
+		if !ok || target.URL != s_(a, "endpoint") {
+			fail(w, 403, "адрес webhook не совпадает с показанным при подписи")
+			return
+		}
+	}
 	if !s.probe(r.Context(), p, key) {
 		fail(w, 422, "провайдер отклонил ключ")
 		return
@@ -328,6 +336,10 @@ func (s *Server) handleKeyPut(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) probe(ctx context.Context, p *Provider, key string) bool {
+	if p.Kind == "webhook" {
+		_, ok := parseWebhookSecret(key)
+		return ok
+	}
 	req, _ := http.NewRequestWithContext(ctx, "GET", p.BaseURL+p.ProbePath, nil)
 	if p.Kind == "drive" {
 		access, err := s.driveAccessToken(ctx, p, key)

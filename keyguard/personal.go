@@ -132,7 +132,7 @@ func (s *Server) handleKeysMine(w http.ResponseWriter, r *http.Request) {
 	user := strings.TrimPrefix(c.Namespace, "deck-u-")
 	set := []string{}
 	for _, p := range allProviders {
-		if s.Providers[p] == nil || s.Providers[p].Kind == "git" {
+		if s.Providers[p] == nil || s.Providers[p].Kind != "" {
 			continue
 		}
 		_, err := s.Store.Get(r.Context(), user, p)

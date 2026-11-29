@@ -121,11 +121,13 @@ func list(c fieldCheck, min, max int) fieldCheck {
 	}
 }
 
-var allProviders = []string{"anthropic", "sakana", "deepseek", "openai", "xai", "google", "kimi", "moonshot", "qwen", "mistral", "minimax", "zai", "github", "gitlab", "google_drive"}
+var allProviders = []string{"anthropic", "sakana", "deepseek", "openai", "xai", "google", "kimi", "moonshot", "qwen", "mistral", "minimax", "zai", "github", "gitlab", "google_drive", "webhook"}
 
 var actionSchemas = map[string]actionSchema{
 	"key_put": {fields: map[string]fieldCheck{
-		"provider": oneOf(allProviders...), "key_hint": str(4, re(`^[A-Za-z0-9_-]{4}$`)), "ct_sha256": str(64, re(`^[0-9a-f]{64}$`))}},
+		"provider": oneOf(allProviders...), "key_hint": str(4, re(`^[A-Za-z0-9_-]{4}$`)), "ct_sha256": str(64, re(`^[0-9a-f]{64}$`))},
+		optional: map[string]fieldCheck{"endpoint": str(240, re(`^https://[!-~]+$`))},
+		post:     func(a map[string]any) bool { return (s(a, "provider") == "webhook") == (s(a, "endpoint") != "") }},
 	"key_delete": {fields: map[string]fieldCheck{"provider": oneOf(allProviders...)}},
 	// MCP-сервер владельца (mcp.go): адрес и, если нужен, токен — HPKE, как ключ API; token_hint — его последние 4 знака.
 	"mcp_put": {fields: map[string]fieldCheck{
