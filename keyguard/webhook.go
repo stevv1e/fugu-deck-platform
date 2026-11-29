@@ -1,7 +1,7 @@
 package keyguard
 
-// Произвольный HTTPS webhook владельца. Адрес и необязательный Bearer-токен хранятся одним HPKE-секретом;
-// пространство передаёт только text, а keyguard отправляет POST {"text":"…"} без перенаправлений.
+// Произвольный HTTPS webhook владельца. Адрес, формат тела и необязательный Bearer-токен хранятся HPKE-секретом;
+// пространство передаёт только text. JSON-режим отправляет {"text":"…"}, raw — сам текст без JSON-обёртки.
 
 import (
 	"bytes"
@@ -20,10 +20,18 @@ const webhookPrefix = "v1."
 type webhookSecret struct {
 	URL   string `json:"url"`
 	Token string `json:"token,omitempty"`
+	Mode  string `json:"mode,omitempty"`
 }
 
 func WebhookProvider() *Provider {
 	return &Provider{Name: "webhook", Kind: "webhook"}
+}
+
+func webhookBodyFormat(mode string) string {
+	if mode == "" {
+		return "json"
+	}
+	return mode
 }
 
 func parseWebhookSecret(encoded string) (webhookSecret, bool) {
@@ -33,7 +41,7 @@ func parseWebhookSecret(encoded string) (webhookSecret, bool) {
 		return out, false
 	}
 	u, err := mcpURL(out.URL)
-	if err != nil || (out.Token != "" && !validKey(out.Token)) {
+	if err != nil || (out.Token != "" && !validKey(out.Token)) || (out.Mode != "" && out.Mode != "json" && out.Mode != "raw") {
 		return out, false
 	}
 	out.URL = u.String()
@@ -80,7 +88,12 @@ func (s *Server) handleWebhookSend(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, "Подключение webhook повреждено — сохраните его заново")
 		return
 	}
-	payload, _ := json.Marshal(map[string]string{"text": in.Text})
+	var payload []byte
+	if target.Mode == "raw" {
+		payload = []byte(in.Text)
+	} else {
+		payload, _ = json.Marshal(map[string]string{"text": in.Text})
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	up, _ := http.NewRequestWithContext(ctx, http.MethodPost, target.URL, bytes.NewReader(payload))

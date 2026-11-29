@@ -317,8 +317,12 @@ func (s *Server) handleKeyPut(w http.ResponseWriter, r *http.Request) {
 	}
 	if prov == "webhook" {
 		target, ok := parseWebhookSecret(key)
-		if !ok || target.URL != s_(a, "endpoint") {
-			fail(w, 403, "адрес webhook не совпадает с показанным при подписи")
+		format := s_(a, "body_format")
+		if format == "" {
+			format = "json"
+		}
+		if !ok || target.URL != s_(a, "endpoint") || webhookBodyFormat(target.Mode) != format {
+			fail(w, 403, "адрес или формат webhook не совпадает с показанным при подписи")
 			return
 		}
 	}

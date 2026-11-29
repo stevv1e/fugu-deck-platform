@@ -126,8 +126,11 @@ var allProviders = []string{"anthropic", "sakana", "deepseek", "openai", "xai", 
 var actionSchemas = map[string]actionSchema{
 	"key_put": {fields: map[string]fieldCheck{
 		"provider": oneOf(allProviders...), "key_hint": str(4, re(`^[A-Za-z0-9_-]{4}$`)), "ct_sha256": str(64, re(`^[0-9a-f]{64}$`))},
-		optional: map[string]fieldCheck{"endpoint": str(240, re(`^https://[!-~]+$`))},
-		post:     func(a map[string]any) bool { return (s(a, "provider") == "webhook") == (s(a, "endpoint") != "") }},
+		optional: map[string]fieldCheck{"endpoint": str(240, re(`^https://[!-~]+$`)), "body_format": oneOf("json", "raw")},
+		post: func(a map[string]any) bool {
+			webhook := s(a, "provider") == "webhook"
+			return webhook == (s(a, "endpoint") != "") && (webhook || s(a, "body_format") == "")
+		}},
 	"key_delete": {fields: map[string]fieldCheck{"provider": oneOf(allProviders...)}},
 	// MCP-сервер владельца (mcp.go): адрес и, если нужен, токен — HPKE, как ключ API; token_hint — его последние 4 знака.
 	"mcp_put": {fields: map[string]fieldCheck{
