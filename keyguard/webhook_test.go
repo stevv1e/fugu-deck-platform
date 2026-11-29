@@ -83,7 +83,7 @@ func TestWebhookSendJSONAndRaw(t *testing.T) {
 		t.Fatal(err)
 	}
 	w = send(`{"text":"Только текст"}`)
-	if w.Code != 200 || string(gotRaw) != "Только текст" || gotContentType != "application/json" {
+	if w.Code != 200 || string(gotRaw) != `"Только текст"` || gotContentType != "application/json" {
 		t.Fatalf("raw webhook повреждён: code=%d body=%q content-type=%q", w.Code, gotRaw, gotContentType)
 	}
 

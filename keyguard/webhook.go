@@ -1,7 +1,7 @@
 package keyguard
 
 // Произвольный HTTPS webhook владельца. Адрес, формат тела и необязательный Bearer-токен хранятся HPKE-секретом;
-// пространство передаёт только text. JSON-режим отправляет {"text":"…"}, raw — сам текст без JSON-обёртки.
+// пространство передаёт только text. JSON-режим отправляет {"text":"…"}, raw — текст как JSON-строку без объекта.
 
 import (
 	"bytes"
@@ -90,7 +90,7 @@ func (s *Server) handleWebhookSend(w http.ResponseWriter, r *http.Request) {
 	}
 	var payload []byte
 	if target.Mode == "raw" {
-		payload = []byte(in.Text)
+		payload, _ = json.Marshal(in.Text)
 	} else {
 		payload, _ = json.Marshal(map[string]string{"text": in.Text})
 	}
