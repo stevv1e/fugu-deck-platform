@@ -358,10 +358,11 @@ func (g *Gateway) agentServers(w http.ResponseWriter, r *http.Request, space str
 }
 
 type execReq struct {
-	Agent   string `json:"agent"`
-	Server  string `json:"server"`
-	Command string `json:"command"`
-	JWS     string `json:"jws"`
+	Agent     string `json:"agent"`
+	Server    string `json:"server"`
+	Command   string `json:"command"`
+	JWS       string `json:"jws"`
+	SessionID string `json:"session_id"`
 	// Preview — пробный прогон перед подтверждением изменения: только команда чтения, которой подпись не нужна.
 	Preview bool `json:"preview"`
 }
@@ -459,7 +460,18 @@ func (g *Gateway) exec(w http.ResponseWriter, r *http.Request, space string) {
 	ctx, done := g.track(r.Context(), space)
 	defer done()
 	start := g.now()
-	res, err := g.Run.Run(ctx, s, Principal(space, q.Agent), q.Command)
+	var res Result
+	var err error
+	if q.SessionID != "" {
+		runner, ok := g.Run.(*SSHRunner)
+		if !ok {
+			fail(w, http.StatusNotImplemented, "persistent SSH sessions не поддерживаются этим runner")
+			return
+		}
+		res, err = runner.RunSession(ctx, s, Principal(space, q.Agent), q.SessionID, q.Command)
+	} else {
+		res, err = g.Run.Run(ctx, s, Principal(space, q.Agent), q.Command)
+	}
 	entry := Entry{Time: start.UTC(), Space: space, Agent: q.Agent, Server: q.Server, Command: q.Command, Level: level,
 		Signer: signer, Auto: level == Write && signer == "", Exit: res.ExitCode, Millis: res.Millis, Stdout: res.Stdout,
 		Stderr: res.Stderr, TimedOut: res.TimedOut, Preview: q.Preview, Stopped: ctx.Err() != nil && r.Context().Err() == nil}

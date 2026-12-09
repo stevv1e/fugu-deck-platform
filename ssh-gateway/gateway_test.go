@@ -1,6 +1,7 @@
 package sshgateway
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/ed25519"
@@ -143,6 +144,38 @@ func (s *sshServer) serve(c net.Conn, cfg *ssh.ServerConfig) {
 		go func() {
 			defer ch.Close()
 			for r := range rq {
+				if r.Type == "pty-req" {
+					r.Reply(true, nil)
+					continue
+				}
+				if r.Type == "shell" {
+					r.Reply(true, nil)
+					cwd := "/home/deck"
+					reader := bufio.NewReader(ch)
+					for {
+						line, err := reader.ReadString('\n')
+						if err != nil {
+							return
+						}
+						start := strings.Index(line, "__FUGU_")
+						if start < 0 {
+							continue
+						}
+						command := strings.TrimSpace(strings.SplitN(line[:start], ";", 2)[0])
+						marker := strings.SplitN(line[start:], ";", 2)[0]
+						s.mu.Lock()
+						s.ran = append(s.ran, command)
+						s.mu.Unlock()
+						if command == "pwd" {
+							fmt.Fprintln(ch, cwd)
+						} else if strings.HasPrefix(command, "cd ") {
+							cwd = strings.TrimSpace(strings.TrimPrefix(command, "cd "))
+						} else if command != "" {
+							fmt.Fprintf(ch, "ran:%s\n", command)
+						}
+						fmt.Fprintf(ch, "\n%s;0;%s\n", marker, cwd)
+					}
+				}
 				if r.Type != "exec" {
 					r.Reply(false, nil) // ни оболочки, ни терминала, ни проброса
 					continue
@@ -739,6 +772,31 @@ func TestJournalPausePreviewTeam(t *testing.T) {
 	}
 	if c, _ := st.post("tok-team", "/v1/agent/check", cmd("fugu", "prod-1", "uptime")); c != 403 {
 		t.Fatalf("агент общего пространства видит сервер личного: %d", c)
+	}
+}
+
+func TestInteractiveSessionKeepsCwdAndChecksEachCommand(t *testing.T) {
+	st := newStand(t)
+	st.setup()
+	first := cmd("fugu", "prod-1", "cd /tmp")
+	first["session_id"] = "interactive-test"
+	first["jws"] = signed("anna", map[string]any{"type": "ssh_write", "space": "u-anna", "agent": "fugu", "server": "prod-1", "command": "cd /tmp"})
+	if c, b := st.post("tok-anna", "/v1/agent/exec", first); c != 200 {
+		t.Fatalf("первая команда SSH session: %d %v", c, b)
+	}
+	second := cmd("fugu", "prod-1", "pwd")
+	second["session_id"] = "interactive-test"
+	c, b := st.post("tok-anna", "/v1/agent/exec", second)
+	if c != 200 {
+		t.Fatalf("вторая команда SSH session: %d %v", c, b)
+	}
+	result := b["result"].(map[string]any)
+	if result["session_id"] != "interactive-test" || result["cwd"] != "/tmp" || !strings.Contains(result["stdout"].(string), "/tmp") {
+		t.Fatalf("SSH session не сохранила cwd: %+v", result)
+	}
+	commands := st.srv.commands()
+	if len(commands) != 2 || commands[0] != "cd /tmp" || commands[1] != "pwd" {
+		t.Fatalf("команды прошли не в одну shell: %v", commands)
 	}
 }
 

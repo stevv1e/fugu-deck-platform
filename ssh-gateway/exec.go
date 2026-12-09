@@ -10,6 +10,7 @@ import (
 	"net"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -23,6 +24,8 @@ type Result struct {
 	Truncated bool   `json:"truncated"` // вывод обрезан по лимиту
 	TimedOut  bool   `json:"timed_out"`
 	Millis    int64  `json:"duration_ms"`
+	SessionID string `json:"session_id,omitempty"`
+	Cwd       string `json:"cwd,omitempty"`
 }
 
 // Runner выполняет команду на сервере (в тестах подменяется).
@@ -38,7 +41,8 @@ type SSHRunner struct {
 	MaxOutput    int           // байт на stdout и на stderr
 	AllowPrivate bool          // разрешить частные адреса (только стенды и тесты)
 	// Resolve — имя → адреса (в тестах подменяется).
-	Resolve func(ctx context.Context, host string) ([]net.IP, error)
+	Resolve  func(ctx context.Context, host string) ([]net.IP, error)
+	sessions sync.Map
 }
 
 // ErrForbiddenAddress — адрес сервера ведёт внутрь кластера или в частную сеть.
@@ -127,44 +131,42 @@ func (c *capped) Write(p []byte) (int, error) {
 	return len(p), nil // команду не обрываем: её вывод просто не сохраняется дальше лимита
 }
 
-func (r *SSHRunner) Run(ctx context.Context, s Server, principal, command string) (Result, error) {
-	var res Result
+func (r *SSHRunner) connect(ctx context.Context, s Server, principal string, persistent bool) (*ssh.Client, error) {
 	ip, err := r.resolve(ctx, s.Host)
 	if err != nil {
-		return res, err
+		return nil, err
 	}
-	// Ключ живёт одну команду и никуда не записывается; сертификат на него — 10 минут.
+	// Ключ живёт одно подключение и никуда не записывается; сертификат на него — 10 минут.
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
-		return res, err
+		return nil, err
 	}
 	sshPub, err := ssh.NewPublicKey(pub)
 	if err != nil {
-		return res, err
+		return nil, err
 	}
 	certLine, err := r.Signer.Sign(ctx, string(bytes.TrimSpace(ssh.MarshalAuthorizedKey(sshPub))), principal)
 	if err != nil {
-		return res, fmt.Errorf("сертификат: %w", err)
+		return nil, fmt.Errorf("сертификат: %w", err)
 	}
 	parsed, _, _, _, err := ssh.ParseAuthorizedKey([]byte(certLine))
 	if err != nil {
-		return res, fmt.Errorf("сертификат не разобран: %w", err)
+		return nil, fmt.Errorf("сертификат не разобран: %w", err)
 	}
 	cert, ok := parsed.(*ssh.Certificate)
 	if !ok {
-		return res, errors.New("OpenBao вернул не сертификат")
+		return nil, errors.New("OpenBao вернул не сертификат")
 	}
 	keySigner, err := ssh.NewSignerFromKey(priv)
 	if err != nil {
-		return res, err
+		return nil, err
 	}
 	certSigner, err := ssh.NewCertSigner(cert, keySigner)
 	if err != nil {
-		return res, err
+		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, r.Timeout)
 	defer cancel()
-	start := time.Now()
 	// У сервера несколько ключей хоста (ed25519, ecdsa, rsa), а человек подписал отпечаток одного. Какой из них сервер
 	// предъявит, зависит от согласования, поэтому просим по очереди каждый вид, пока отпечаток не совпадёт.
 	// Несовпадение по всем видам — отказ: «доверять при первом подключении» здесь нет.
@@ -183,9 +185,11 @@ func (r *SSHRunner) Run(ctx context.Context, s Server, principal, command string
 		var d net.Dialer
 		conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort(ip.String(), strconv.Itoa(s.Port)))
 		if err != nil {
-			return res, fmt.Errorf("подключение: %w", err)
+			return nil, fmt.Errorf("подключение: %w", err)
 		}
-		conn.SetDeadline(time.Now().Add(r.Timeout + 20*time.Second))
+		if !persistent {
+			conn.SetDeadline(time.Now().Add(r.Timeout + 20*time.Second))
+		}
 		cc, chans, reqs, err := ssh.NewClientConn(conn, net.JoinHostPort(s.Host, strconv.Itoa(s.Port)), cfg)
 		if err == nil {
 			client = ssh.NewClient(cc, chans, reqs)
@@ -202,7 +206,19 @@ func (r *SSHRunner) Run(ctx context.Context, s Server, principal, command string
 		}
 	}
 	if client == nil {
-		return res, fmt.Errorf("вход по SSH: %w", lastErr)
+		return nil, fmt.Errorf("вход по SSH: %w", lastErr)
+	}
+	return client, nil
+}
+
+func (r *SSHRunner) Run(ctx context.Context, s Server, principal, command string) (Result, error) {
+	var res Result
+	ctx, cancel := context.WithTimeout(ctx, r.Timeout)
+	defer cancel()
+	start := time.Now()
+	client, err := r.connect(ctx, s, principal, false)
+	if err != nil {
+		return res, err
 	}
 	defer client.Close()
 	sess, err := client.NewSession()
