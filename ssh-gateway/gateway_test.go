@@ -529,6 +529,31 @@ func TestWriteAndDangerNeedSignatureOnExactCommand(t *testing.T) {
 	}
 }
 
+func TestManualOriginSkipsSignatureOnlyForManualTerminal(t *testing.T) {
+	st := newStand(t)
+	j, _ := OpenFileJournal("", func() time.Time { return st.now })
+	st.gw.Journal = j
+	st.setup()
+	st.srv.setRun(func(c string, stdout, _ io.Writer) int { fmt.Fprint(stdout, "готово"); return 0 })
+	restart := "sudo systemctl restart app"
+	q := cmd("fugu", "prod-1", restart)
+	q["origin"] = "manual"
+	if c, b := st.post("tok-anna", "/v1/agent/exec", q); c != 200 || b["signed_by"] != "" {
+		t.Fatalf("ручная команда владельца: %d %v", c, b)
+	}
+	entries, _ := j.List("u-anna", 10)
+	if len(entries) != 1 || !entries[0].Manual || entries[0].Auto {
+		t.Fatalf("журнал ручной команды: %+v", entries)
+	}
+	if c, _ := st.post("tok-anna", "/v1/agent/exec", cmd("fugu", "prod-1", restart)); c != http.StatusPreconditionRequired {
+		t.Fatalf("команда агента без подписи: %d", c)
+	}
+	q["origin"] = "agent"
+	if c, _ := st.post("tok-anna", "/v1/agent/exec", q); c != http.StatusBadRequest {
+		t.Fatalf("поддельный origin: %d", c)
+	}
+}
+
 func TestWriteAutoWithoutConfirm(t *testing.T) {
 	st := newStand(t)
 	j, _ := OpenFileJournal("", func() time.Time { return st.now })

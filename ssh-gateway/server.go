@@ -363,6 +363,7 @@ type execReq struct {
 	Command   string `json:"command"`
 	JWS       string `json:"jws"`
 	SessionID string `json:"session_id"`
+	Origin    string `json:"origin"`
 	// Preview — пробный прогон перед подтверждением изменения: только команда чтения, которой подпись не нужна.
 	Preview bool `json:"preview"`
 }
@@ -429,6 +430,14 @@ func (g *Gateway) exec(w http.ResponseWriter, r *http.Request, space string) {
 		fail(w, code, why)
 		return
 	}
+	if q.Origin != "" && q.Origin != "manual" {
+		fail(w, http.StatusBadRequest, "неизвестный origin")
+		return
+	}
+	manual := q.Origin == "manual"
+	if manual {
+		need = ""
+	}
 	signer := ""
 	if need != "" {
 		if q.JWS == "" {
@@ -473,7 +482,7 @@ func (g *Gateway) exec(w http.ResponseWriter, r *http.Request, space string) {
 		res, err = g.Run.Run(ctx, s, Principal(space, q.Agent), q.Command)
 	}
 	entry := Entry{Time: start.UTC(), Space: space, Agent: q.Agent, Server: q.Server, Command: q.Command, Level: level,
-		Signer: signer, Auto: level == Write && signer == "", Exit: res.ExitCode, Millis: res.Millis, Stdout: res.Stdout,
+		Signer: signer, Auto: !manual && level == Write && signer == "", Manual: manual, Exit: res.ExitCode, Millis: res.Millis, Stdout: res.Stdout,
 		Stderr: res.Stderr, TimedOut: res.TimedOut, Preview: q.Preview, Stopped: ctx.Err() != nil && r.Context().Err() == nil}
 	if err != nil {
 		entry.Error = err.Error()

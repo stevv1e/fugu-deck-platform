@@ -29,6 +29,7 @@ type Entry struct {
 	Level    Level     `json:"level"`
 	Signer   string    `json:"signer,omitempty"` // кто подписал (пусто — чтение без подтверждения или авто-write по разрешению)
 	Auto     bool      `json:"auto,omitempty"`   // изменение (write) выполнено без подписи по стоячему разрешению владельца
+	Manual   bool      `json:"manual,omitempty"` // команда введена владельцем в ручном терминале, а не сгенерирована моделью
 	Exit     int       `json:"exit_code"`
 	Millis   int64     `json:"duration_ms"`
 	Stdout   string    `json:"stdout,omitempty"`
