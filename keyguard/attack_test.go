@@ -190,7 +190,7 @@ func newRig(t *testing.T) *rig {
 			"anthropic": {Name: "anthropic", BaseURL: anth.URL, Path: "/v1/messages", ProbePath: "/v1/models", AuthHeader: "x-api-key", Style: "anthropic",
 				Prices: map[string]Price{"claude-x": {InPerM: 3, OutPerM: 15}, "echo-key": {InPerM: 3, OutPerM: 15}, "no-usage": {InPerM: 3, OutPerM: 15}}},
 			"sakana": {Name: "sakana", BaseURL: sak.URL, Path: "/v1/chat/completions", ProbePath: "/v1/models", AuthHeader: "authorization", Style: "openai",
-				Prices: map[string]Price{"fugu-max-v1.0": {InPerM: 2, OutPerM: 6}, "fugu-ultra-v2.0": {InPerM: 5, OutPerM: 30}}},
+				Prices: map[string]Price{"fugu-max-v2.0": {InPerM: 1, OutPerM: 4.5}, "fugu-max-v1.0": {InPerM: 2, OutPerM: 6}, "fugu-ultra-v2.0": {InPerM: 5, OutPerM: 30}}},
 		},
 		Store: NewMemStore(), Verifier: &Verifier{Devices: devs, Nonces: NewNonces(), Now: k.now},
 		Auth: StaticAuth{
@@ -414,6 +414,14 @@ func TestAttack_Proxy(t *testing.T) {
 	_, sb := k.sak.last()
 	c.ok("P6 поток Sakana: keyguard сам включил include_usage и посчитал расход", st == 200 && strings.Contains(string(sb), `"include_usage":true`) &&
 		abs(k.srv.Ledger.Spent("user:anna")-before-want-(2000*2.0+1000*6.0)/1e6) < 1e-9)
+
+	before = k.srv.Ledger.Spent("user:anna")
+	st, _ = k.do("POST", "/llm/sakana/v1/chat/completions", "tok-anna", msg("fugu-max-v2.0", ""), nil)
+	c.ok("P6a Fugu Max v2 разрешена и тарифицируется по своей ставке", st == 200 &&
+		abs(k.srv.Ledger.Spent("user:anna")-before-(2000*1.0+1000*4.5)/1e6) < 1e-9, st)
+	nSak := k.sak.count()
+	st, body = k.do("POST", "/llm/sakana/v1/chat/completions", "tok-anna", msg("fugu-max-unknown", ""), nil)
+	c.ok("P6b неизвестная модель Sakana отклонена до обращения к провайдеру", st == 400 && strings.Contains(body, "модель не разрешена") && k.sak.count() == nSak, st, body)
 
 	st, _ = k.do("POST", "/llm/anthropic/v1/messages", "", msg("claude-x", ""), nil)
 	c.ok("P7 без токена — 401", st == 401, st)

@@ -124,16 +124,13 @@ func main() {
 					"claude-sonnet-5": {InPerM: 2, OutPerM: 10}, "claude-haiku-4-5": {InPerM: 1, OutPerM: 5}}},
 			"sakana": {Name: "sakana", BaseURL: env("DECK_UPSTREAM_SAKANA", "https://api.sakana.ai"), Path: "/v1/chat/completions", ProbePath: "/v1/models",
 				AuthHeader: "authorization", Style: "openai",
-				// Цены — console.sakana.ai/pricing (сверено 18.10.2026). Ultra (v1.0, v1.1, v2.0): $5/$30, а запрос с
-				// контекстом больше 272K — целиком $10/$45. Namazu: размышления считаются как вывод. Имена без версии —
-				// псевдонимы текущих версий. У базового Fugu (цена зависит от нижележащей модели) и Cyber (по запросу)
-				// опубликованной цены нет: расход по ним — по самой высокой ставке Sakana (учёт может завысить трату,
-				// но не занизить). Уточнить — DECK_PRICES_SAKANA.
-				Prices: map[string]kg.Price{
-					"fugu-max-v1.0": {InPerM: 2, OutPerM: 6}, "fugu-max": {InPerM: 2, OutPerM: 6},
-					"fugu-ultra-v2.0": ultra, "fugu-ultra": ultra, "fugu-ultra-v1.0": ultra, "fugu-ultra-v1.1": ultra,
-					"sakana-namazu-v1.0": {InPerM: 0.95, OutPerM: 4}, "sakana-namazu": {InPerM: 0.95, OutPerM: 4},
-					"fugu": {InPerM: 10, OutPerM: 45}, "fugu-cyber-v1.0": {InPerM: 10, OutPerM: 45}, "fugu-cyber": {InPerM: 10, OutPerM: 45}}},
+				// Цены — console.sakana.ai/pricing (сверено 15.12.2026). Fugu Max v2: $1/$4.50, v1: $2/$6.
+				// Ultra (v1.0, v1.1, v2.0): $5/$30, а запрос с контекстом больше 272K — целиком $10/$45.
+				// Namazu: размышления считаются как вывод. Имена без версии — псевдонимы текущих версий.
+				// У базового Fugu (цена зависит от нижележащей модели) и Cyber (по запросу) опубликованной цены нет:
+				// расход по ним — по самой высокой ставке Sakana (учёт может завысить трату, но не занизить).
+				// Уточнить — DECK_PRICES_SAKANA.
+				Prices: sakanaPrices(ultra)},
 			// DeepSeek (api-docs.deepseek.com/quick_start/pricing, 15.10.2026): днём цена вдвое выше, чем ночью, —
 			// считаем по дневной (вход без кэша): учёт может завысить трату, но не занизить. Размышления — как вывод.
 			"deepseek": {Name: "deepseek", BaseURL: env("DECK_UPSTREAM_DEEPSEEK", "https://api.deepseek.com"), Path: "/chat/completions", ProbePath: "/models",
