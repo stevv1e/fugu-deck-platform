@@ -46,7 +46,7 @@ func serve() {
 	srv := &kg.Server{Providers: map[string]*kg.Provider{
 		"anthropic": {Name: "anthropic", BaseURL: prov.URL, Path: "/v1/messages", ProbePath: "/v1/models", AuthHeader: "x-api-key"},
 		"sakana":    {Name: "sakana", BaseURL: prov.URL, Path: "/v1/chat/completions", ProbePath: "/v1/models", AuthHeader: "authorization", Style: "openai"}},
-		Store: kg.NewMemStore(), Verifier: &kg.Verifier{Devices: kg.NewDevices(), Nonces: kg.NewNonces(), Now: now},
+		Store: kg.NewMemStore(), Verifier: &kg.Verifier{Devices: kg.NewDevices(), Nonces: kg.NewNonces(), Now: now}, Ledger: kg.NewLedger(),
 		Auth: kg.StaticAuth{"cp-token": {Namespace: "deck-system", ServiceAccount: "control-plane"}}, HPKEKey: sk,
 		Upstream: http.DefaultClient, Log: log.New(os.Stderr, "kg ", 0), Now: now, MaxBody: 1 << 20,
 		ControlPlane:    kg.Caller{Namespace: "deck-system", ServiceAccount: "control-plane"},
@@ -164,7 +164,7 @@ func main() {
 			now := time.Now
 			srv := &kg.Server{Providers: map[string]*kg.Provider{
 				"anthropic": {Name: "anthropic", BaseURL: prov.URL, Path: "/v1/messages", ProbePath: "/v1/models", AuthHeader: "x-api-key"}},
-				Store: kg.NewMemStore(), Verifier: &kg.Verifier{Devices: kg.NewDevices(), Nonces: kg.NewNonces(), Now: now},
+				Store: kg.NewMemStore(), Verifier: &kg.Verifier{Devices: kg.NewDevices(), Nonces: kg.NewNonces(), Now: now}, Ledger: kg.NewLedger(),
 				Auth: kg.StaticAuth{"cp": {Namespace: "deck-system", ServiceAccount: "control-plane"}}, HPKEKey: sk,
 				Upstream: http.DefaultClient, Log: log.New(io.Discard, "", 0), Now: now, MaxBody: 1 << 20,
 				ControlPlane: kg.Caller{Namespace: "deck-system", ServiceAccount: "control-plane"},
