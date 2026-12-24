@@ -89,11 +89,31 @@ func (s *Server) issueFor(ctx context.Context, d *Device) error {
 	if err != nil {
 		return err
 	}
-	return s.Verifier.Devices.SetCert(d.ID, cert)
+	if err := s.Verifier.Devices.SetCert(d.ID, cert); err != nil {
+		return err
+	}
+	d.CertPEM = cert
+	return nil
 }
 
-// POST /v1/devices/status {device_id, proof}: proof — JWS ES256 ключом сессии (typ dpop+jwt, htm POST,
+const deviceCertRenewBefore = 7 * 24 * time.Hour
+
+func deviceCertExpiry(certPEM string) (time.Time, bool) {
+	blk, _ := pem.Decode([]byte(certPEM))
+	if blk == nil || blk.Type != "CERTIFICATE" {
+		return time.Time{}, false
+	}
+	cert, err := x509.ParseCertificate(blk.Bytes)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return cert.NotAfter, true
+}
+
+// POST /v1/devices/status {device_id, proof, renew}: proof — JWS ES256 ключом сессии (typ dpop+jwt, htm POST,
 // htu = StatusURL, свежий iat, одноразовый jti). Ответ: статус и, если подтверждено, сертификат.
+// renew разрешает активному устройству перевыпустить сертификат на исходный проверенный CSR за семь дней до
+// истечения или после него. Доступ восстанавливается по тому же ключу сессии, без нового приглашения.
 func (s *Server) handleDeviceStatus(w http.ResponseWriter, r *http.Request) {
 	if s.Enroll == nil {
 		fail(w, 404, "регистрация не настроена")
@@ -110,6 +130,7 @@ func (s *Server) handleDeviceStatus(w http.ResponseWriter, r *http.Request) {
 	var q struct {
 		DeviceID string `json:"device_id"`
 		Proof    string `json:"proof"`
+		Renew    bool   `json:"renew"`
 	}
 	if json.Unmarshal(body, &q) != nil {
 		fail(w, 400, "json")
@@ -143,14 +164,31 @@ func (s *Server) handleDeviceStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.markSeen(d.User) // приложение открывало экран кластера: человек активен
-	st := map[string]string{"device_id": d.ID, "status": "active", "attested": d.Attested}
+	st := map[string]any{"device_id": d.ID, "status": "active", "attested": d.Attested}
 	switch {
 	case d.Revoked:
 		st["status"] = "revoked"
 	case d.Pending:
 		st["status"] = "pending"
 	default:
+		expires, valid := deviceCertExpiry(d.CertPEM)
+		if q.Renew && (!valid || !now.Add(deviceCertRenewBefore).Before(expires)) {
+			if err := checkCSR(d.CSR, d.SessionPub); err != nil {
+				fail(w, 500, "сохранённый CSR устройства повреждён")
+				return
+			}
+			if err := s.issueFor(r.Context(), d); err != nil {
+				s.Log.Printf("event=device.cert_renew_failed device=%s err=%q", d.ID, err.Error())
+				fail(w, 502, "не удалось продлить сертификат устройства")
+				return
+			}
+			s.Log.Printf("event=device.cert_renewed device=%s user=%s", d.ID, d.User)
+			expires, valid = deviceCertExpiry(d.CertPEM)
+		}
 		st["cert_pem"] = d.CertPEM
+		if valid {
+			st["cert_expires"] = expires.Unix()
+		}
 	}
 	json.NewEncoder(w).Encode(st)
 }

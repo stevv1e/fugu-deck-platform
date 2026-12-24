@@ -27,7 +27,7 @@
 | `POST /v1/devices/revoked` | control-plane | ID отозванных устройств: control-plane не пускает их на api сразу (D63) |
 | `POST /v1/egress`, `/v1/egress/list` | control-plane | домены для агента: подписанное действие `egress_set` (список целиком), список (D65) |
 | `GET /v1/egress/mine`, `GET /egress/fetch?url=…` | личные пространства | свои домены; страница с домена из списка — только GET, https:443, внутренние адреса запрещены, перенаправления — только внутри списка |
-| `POST /v1/devices/status` | control-plane (`join/v1/enroll/status`) | статус, отметка аттестации и сертификат mTLS; доказательство ключом сессии этого устройства |
+| `POST /v1/devices/status` | control-plane (`join/v1/enroll/status`) | статус, отметка аттестации и сертификат mTLS; доказательство ключом сессии этого устройства. `renew=true` перевыпускает сертификат активного устройства по исходному CSR за 7 дней до истечения или после него; ответ содержит `cert_expires` |
 | `/healthz`, `/readyz` | kubelet | жив / подключён к базе, вошёл в OpenBao и загрузил ключ HPKE |
 
 Пространство предъявляет проецируемый токен ServiceAccount (audience `keyguard`) **в поле ключа API** своего SDK
